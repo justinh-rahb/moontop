@@ -9,6 +9,16 @@ Releases are cut from this file: adding a `## [x.y.z] - YYYY-MM-DD` heading on
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-04
+
+A maintenance release: updated terminal libraries, with no changes to how
+Moontop looks or works.
+
+### Changed
+
+- Updated the Charm libraries Moontop is built on: Bubble Tea 1.3.11,
+  Bubbles 1.0.1, Lip Gloss 1.1.1 and `x/ansi` 0.12.0.
+
 ## [0.2.2] - 2026-11-06
 
 A maintenance release: updated terminal libraries, with no changes to how
@@ -147,7 +157,8 @@ through Moonraker, covering what you reach for in Mainsail or Fluidd.
 - Builds for Linux, macOS, Windows and FreeBSD on amd64 and arm64 (and armv7
   on Linux), an install script, and `go install`.
 
-[Unreleased]: https://github.com/justinh-rahb/moontop/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/justinh-rahb/moontop/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/justinh-rahb/moontop/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/justinh-rahb/moontop/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/justinh-rahb/moontop/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/justinh-rahb/moontop/compare/v0.1.0...v0.2.0
