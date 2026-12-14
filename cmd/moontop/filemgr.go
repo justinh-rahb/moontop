@@ -94,6 +94,7 @@ type fileOpMsg struct {
 	what        string
 	err         error
 	selectAfter string
+	upload      int // the upload this ends (see beginUpload), 0 if none
 }
 
 func gcodesPath(dir, name string) string {

@@ -176,9 +176,12 @@ func (m *model) startStream() tea.Cmd {
 	width := m.streamWidth()
 	encode := m.pngEncode()
 	cam := m.camCfg
+	bg := m.bg
+	bg.Add(1)
 	go func() {
+		defer bg.Done() // after Play returns, ffmpeg has exited
 		defer close(ch)
-		err := webcam.Play(ctx, rawURL, width, cam.FPS(12), func(img image.Image) error {
+		err := playStream(ctx, rawURL, width, cam.FPS(12), func(img image.Image) error {
 			if len(ch) == cap(ch) {
 				return nil
 			}
@@ -213,6 +216,9 @@ func (m *model) startStream() tea.Cmd {
 	}()
 	return waitCamFrame(ch, gen)
 }
+
+// playStream decodes a camera stream (webcam.Play; tests swap it).
+var playStream = webcam.Play
 
 func waitCamFrame(ch <-chan camFrameMsg, gen int) tea.Cmd {
 	if ch == nil {

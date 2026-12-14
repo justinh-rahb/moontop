@@ -1,6 +1,7 @@
 package moonraker_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -72,7 +73,7 @@ func TestUploadResultBothShapes(t *testing.T) {
 		}
 		local := filepath.Join(t.TempDir(), "x.gcode")
 		_ = os.WriteFile(local, []byte("G28\n"), 0o644)
-		res, err := c.UploadLocal("gcodes", "x.gcode", local, true)
+		res, err := c.UploadLocal(context.Background(), "gcodes", "x.gcode", local, true)
 		c.Close()
 		if err != nil || !res.PrintStarted || gotPrint != "true" || gotLen <= 4 {
 			t.Fatalf("%s: res %+v err %v print %q len %d", body, res, err, gotPrint, gotLen)

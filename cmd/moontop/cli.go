@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -336,7 +337,7 @@ func runUpload(args []string, print bool, stdout, stderr io.Writer) int {
 	code := 0
 	for _, local := range files {
 		dest := relPath(folder, filepath.Base(local))
-		res, err := client.UploadLocal("gcodes", dest, local, print)
+		res, err := client.UploadLocal(context.Background(), "gcodes", dest, local, print)
 		if err != nil {
 			fmt.Fprintf(stderr, "moontop %s: %s: %v\n", name, local, err)
 			code = 1

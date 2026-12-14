@@ -541,9 +541,9 @@ Press **`?`** in the dashboard for the complete, always-current list — it's ge
 | `?` `F1` · `F2` `,` | Help · setup |
 | `F3` `g` · `J` `F7` · `M` `F8` · `U` `F9` · `B` `F11` · `L` `F12` · `E` | Macros · jobs and files · machine · software · bed mesh · logs · config |
 | `Ctrl+O` | Show / hide filtered console lines |
-| `P` | Back to the connection screen, to switch printers |
+| `P` | Back to the connection screen, to switch printers (asks first if an upload is still running) |
 | `Ctrl+T` · `b` | Swap pane 5 between the console and the webcam, and cycle picture quality |
-| `q` `F10` `Ctrl+C` | Quit |
+| `q` `F10` `Ctrl+C` | Quit (asks first if an upload is still running; a second `Ctrl+C` doesn't) |
 
 | Print and Klipper | |
 | --- | --- |

@@ -105,7 +105,7 @@ func fmRun(t *testing.T, m model, cmd tea.Cmd) model {
 			continue
 		}
 		switch msg.(type) {
-		case dirLoadedMsg, fileOpMsg, filesLoadedMsg, jobsLoadedMsg, jobsActionMsg:
+		case dirLoadedMsg, fileOpMsg, filesLoadedMsg, jobsLoadedMsg, jobsActionMsg, startUploadMsg:
 			var next tea.Cmd
 			m, next = updateCmd(t, m, msg)
 			queue = append(queue, next)

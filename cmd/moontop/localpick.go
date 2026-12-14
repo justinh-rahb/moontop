@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -171,7 +172,6 @@ func (m *model) handlePickKey(msg tea.KeyMsg) tea.Cmd {
 // after a confirmation, Moonraker starts printing it once it's there.
 func (m *model) uploadLocal(local string, print bool) tea.Cmd {
 	f := &m.jobs.files
-	c := m.client
 	fi, err := os.Stat(local)
 	if err != nil {
 		f.status = "!! " + err.Error()
@@ -182,34 +182,54 @@ func (m *model) uploadLocal(local string, print bool) tea.Cmd {
 		return nil
 	}
 	lastUploadDir = filepath.Dir(local)
-	name := filepath.Base(local)
-	dest := relPath(f.dir, name)
-	size := humanBytes(fi.Size())
-	run := func() tea.Cmd {
-		m.appendLog(">>> upload " + local + " → " + dest)
-		f.status = fmt.Sprintf("uploading %s (%s)…", name, size)
-		return func() tea.Msg {
-			res, err := c.UploadLocal("gcodes", dest, local, print)
-			what := fmt.Sprintf("uploaded %s (%s)", name, size)
-			switch {
-			case res.PrintStarted:
-				what += " — printing"
-			case res.PrintQueued:
-				what += " — added to the job queue"
-			case print && err == nil:
-				what += " — the print didn't start (is the printer ready?)"
-			}
-			return fileOpMsg{what: what, err: err, selectAfter: name}
-		}
-	}
+	up := startUploadMsg{local: local, dest: relPath(f.dir, filepath.Base(local)), size: humanBytes(fi.Size()), print: print}
 	if !print {
-		return run()
+		return m.beginUpload(up)
 	}
 	if jobActive(m.job.State) {
 		return m.refuse("a print is already running; u uploads without printing")
 	}
-	m.confirmation = &pendingConfirmation{prompt: fmt.Sprintf("Upload %s (%s) and print it?", name, size), onYes: run()}
+	// The upload starts (and is registered as running) only on y.
+	m.confirmation = &pendingConfirmation{
+		prompt: fmt.Sprintf("Upload %s (%s) and print it?", filepath.Base(local), up.size),
+		onYes:  func() tea.Msg { return up },
+	}
 	return nil
+}
+
+// startUploadMsg starts a confirmed upload.
+type startUploadMsg struct {
+	local, dest, size string
+	print             bool
+}
+
+// beginUpload starts an upload that leaving the printer (q, P) can
+// cancel: it's registered in m.uploads until its fileOpMsg comes back.
+func (m *model) beginUpload(up startUploadMsg) tea.Cmd {
+	c := m.client
+	name := filepath.Base(up.local)
+	ctx, cancel := context.WithCancel(context.Background())
+	if m.uploads == nil {
+		m.uploads = map[int]context.CancelFunc{}
+	}
+	m.uploadSeq++
+	id := m.uploadSeq
+	m.uploads[id] = cancel
+	m.appendLog(">>> upload " + up.local + " → " + up.dest)
+	m.jobs.files.status = fmt.Sprintf("uploading %s (%s)…", name, up.size)
+	return func() tea.Msg {
+		res, err := c.UploadLocal(ctx, "gcodes", up.dest, up.local, up.print)
+		what := fmt.Sprintf("uploaded %s (%s)", name, up.size)
+		switch {
+		case res.PrintStarted:
+			what += " — printing"
+		case res.PrintQueued:
+			what += " — added to the job queue"
+		case up.print && err == nil:
+			what += " — the print didn't start (is the printer ready?)"
+		}
+		return fileOpMsg{what: what, err: err, selectAfter: name, upload: id}
+	}
 }
 
 func (m model) renderPicker(w, rowsFit int) []string {

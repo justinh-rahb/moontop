@@ -88,10 +88,15 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.confirmation != nil {
 		switch {
+		case m.confirmation.leave && msg.String() == "ctrl+c":
+			return m.leave(false) // a second ctrl+c doesn't ask again
 		case key.Matches(msg, *keys.Confirm):
-			cmd := m.confirmation.onYes
+			c := m.confirmation
 			m.confirmation = nil
-			return m, m.requireConnected("action", cmd)
+			if c.local {
+				return m, c.onYes
+			}
+			return m, m.requireConnected("action", c.onYes)
 		case key.Matches(msg, *keys.Deny):
 			m.confirmation = nil
 		}
@@ -214,8 +219,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// Leave this printer for the connection screen
 			// (runDashboard reconnects). Nothing is sent to the
 			// printer; a print carries on without us.
-			m.switchPrinter = true
-			return m, tea.Quit
+			return m.leave(true)
 		case key.Matches(msg, *keys.BedMesh):
 			if ok, why := hasBedMesh(&m); !ok {
 				m.appendLog("!! bed mesh: only " + why)
@@ -289,11 +293,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) quit() (tea.Model, tea.Cmd) {
-	if m.camStop != nil {
-		m.camStop()
-	}
-	m.client.Close()
-	return m, tea.Quit
+	return m.leave(false)
 }
 
 // ---------------------------------------------------------------------------

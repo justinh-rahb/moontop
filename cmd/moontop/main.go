@@ -10,6 +10,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"image"
@@ -19,6 +20,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -441,6 +443,13 @@ type model struct {
 	jobMetaFor   string
 	showFileList bool
 
+	// Work that must end when we leave the printer (lifecycle.go):
+	// running uploads by id, and background goroutines (the camera
+	// stream) to wait for so ffmpeg isn't left running.
+	uploads   map[int]context.CancelFunc
+	uploadSeq int
+	bg        *sync.WaitGroup
+
 	ready bool
 	err   error
 }
@@ -536,6 +545,7 @@ func initialModel(client *moonraker.Client) model {
 
 	m := model{
 		client:     client,
+		bg:         &sync.WaitGroup{},
 		sensors:    make(map[string]*sensorState),
 		viewport:   vp,
 		input:      ti,
@@ -620,6 +630,10 @@ type pendingConfirmation struct {
 	prompt string  // human-readable, rendered above the footer
 	onYes  tea.Cmd // executed if the user presses y
 	danger bool    // render as a red block (E-stop, restart mid-print)
+	// local: onYes sends nothing to the printer, so it isn't held back
+	// while disconnected. leave: the "an upload is running" prompt,
+	// which a second ctrl+c answers.
+	local, leave bool
 
 	// options turns the y/n prompt into a numbered choice (the preset
 	// picker): pressing an option's key runs it; esc cancels. This is
@@ -1179,7 +1193,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case fileOpMsg:
+		if msg.upload != 0 {
+			delete(m.uploads, msg.upload)
+		}
 		return m, m.onFileOp(msg)
+
+	case startUploadMsg:
+		return m, m.beginUpload(msg)
+
+	case leaveMsg:
+		return m.leaveNow(msg.switchPrinter)
 
 	case filesLoadedMsg:
 		if msg.err != nil {
@@ -2093,12 +2116,21 @@ func runDashboard(args []string) int {
 		m.cfg, m.cfgPath = cfg, cfgPath
 		m.applySettings()
 		final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+		// However the dashboard ended, stop its camera and uploads and
+		// let ffmpeg exit before the process does (or we reconnect).
+		fm, ok := final.(model)
+		if !ok {
+			fm = m // shares bg, so the wait still covers the camera
+		}
+		fm.teardown()
+		if !fm.waitBackground(3 * time.Second) {
+			log.Printf("moontop: the camera stream didn't stop in time")
+		}
 		client.Close()
 		if err != nil {
 			log.Printf("TUI error: %v", err)
 			return 1
 		}
-		fm, ok := final.(model)
 		if !ok || !fm.switchPrinter {
 			return 0
 		}

@@ -31,7 +31,7 @@ From an outside review of v0.2.0 ([notes](#review-notes)).
 | Item | Why | Done when |
 | --- | --- | --- |
 | ~~**Resync after lost notifications**~~ | Done (Unreleased): the client counts drops and sends a `moontop_resync` marker; the dashboard re-queries every subscribed object and merges it like the subscribe snapshot. | — |
-| **Connection lifecycle under stress** | Reconnects during in-flight RPCs, Klippy restarts, `P` while a stream or upload runs, quitting mid-upload. | Race-detector tests for each: no leaked goroutines (ffmpeg, readers), no RPC waits forever, no send after close. |
+| ~~**Connection lifecycle under stress**~~ | Done (Unreleased): keepalive pings with a read deadline catch silent connections; `Close` during a reconnect leaves nothing open; `P` and quit stop the camera and wait for ffmpeg; uploads cancel on leaving, after a prompt. Tests for each in `internal/moonraker/lifecycle_test.go` and `cmd/moontop/lifecycle_test.go`. | — |
 | **Credentials** | Tokens and keys live in an owner-only `hosts.json`. | Permission tests per OS (Windows ACLs differ); redirect stripping (done in Unreleased); keys never in logs, the console or `moontop dump`. |
 | **Physical-action limits** | Jogs already refuse unhomed axes and out-of-range moves. Apply the same rule to every physical action. | Heater targets capped at `max_temp` from `configfile`; extrusion refused below `min_extrude_temp`; AFC and macro actions that move or heat confirm when a print is running. |
 

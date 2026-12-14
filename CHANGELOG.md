@@ -22,6 +22,12 @@ Releases are cut from this file: adding a `## [x.y.z] - YYYY-MM-DD` heading on
   (power cut, Wi-Fi gone) is now noticed within 30 seconds, and Moontop
   reconnects. Before, the dashboard kept showing "online" and every action
   waited forever.
+- `P` stops the camera before going back to the connection screen; it used
+  to keep decoding the old printer's stream in the background. Quitting
+  waits for ffmpeg to exit, so it isn't left running.
+- Quitting or pressing `P` during an upload asks first, then cancels the
+  upload. Before, after `P` it carried on to the old printer, and an
+  upload & print could start printing there after you'd switched away.
 - Quitting while Moontop was reconnecting could leave a connection to the
   printer open.
 - Status updates dropped because the screen fell behind no longer leave a

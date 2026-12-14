@@ -2,6 +2,7 @@ package moonraker
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -85,14 +86,15 @@ func (c *Client) FetchFile(root, path string, tail int) ([]byte, bool, error) {
 
 // UploadFile writes a file into a root (path may include folders).
 func (c *Client) UploadFile(root, path string, data []byte) error {
-	_, err := c.Upload(root, path, int64(len(data)), func() (io.ReadCloser, error) {
+	_, err := c.Upload(context.Background(), root, path, int64(len(data)), func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(data)), nil
 	}, false)
 	return err
 }
 
 // UploadLocal uploads a file from this computer, streaming it.
-func (c *Client) UploadLocal(root, path, local string, print bool) (UploadResult, error) {
+// Cancelling ctx aborts the transfer; Moonraker discards the partial file.
+func (c *Client) UploadLocal(ctx context.Context, root, path, local string, print bool) (UploadResult, error) {
 	fi, err := os.Stat(local)
 	if err != nil {
 		return UploadResult{}, err
@@ -100,7 +102,7 @@ func (c *Client) UploadLocal(root, path, local string, print bool) (UploadResult
 	if fi.IsDir() {
 		return UploadResult{}, fmt.Errorf("%s is a folder", local)
 	}
-	return c.Upload(root, path, fi.Size(), func() (io.ReadCloser, error) { return os.Open(local) }, print)
+	return c.Upload(ctx, root, path, fi.Size(), func() (io.ReadCloser, error) { return os.Open(local) }, print)
 }
 
 // UploadResult is what Moonraker did with an upload.
@@ -120,7 +122,7 @@ var uploadClient = &http.Client{CheckRedirect: keepCredentialsHome, Transport: &
 // Upload streams size bytes from open() into root/path as a multipart
 // form, with an exact Content-Length (some proxies refuse chunked
 // uploads). print asks Moonraker to start printing it (gcodes only).
-func (c *Client) Upload(root, path string, size int64, open func() (io.ReadCloser, error), print bool) (UploadResult, error) {
+func (c *Client) Upload(ctx context.Context, root, path string, size int64, open func() (io.ReadCloser, error), print bool) (UploadResult, error) {
 	var head, tail bytes.Buffer
 	w := multipart.NewWriter(&head)
 	dir, name := "", path
@@ -159,7 +161,7 @@ func (c *Client) Upload(root, path string, size int64, open func() (io.ReadClose
 	if err != nil {
 		return UploadResult{}, err
 	}
-	req, err := http.NewRequest(http.MethodPost, httpBase(c.host)+"/server/files/upload", rc)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, httpBase(c.host)+"/server/files/upload", rc)
 	if err != nil {
 		rc.Close()
 		return UploadResult{}, err
