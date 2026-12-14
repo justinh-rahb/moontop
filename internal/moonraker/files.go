@@ -225,6 +225,7 @@ type FileMetadata struct {
 	LayerHeight         Num  `json:"layer_height"`
 	FirstLayerHeight    Num  `json:"first_layer_height"`
 	ObjectHeight        Num  `json:"object_height"`
+	LayerCount          Num  `json:"layer_count"`
 	NozzleDiameter      Num  `json:"nozzle_diameter"`
 	FilamentTotal       Num  `json:"filament_total"` // mm
 	FilamentWeightTotal Num  `json:"filament_weight_total"`
@@ -331,6 +332,18 @@ func (c *Client) GetDirectory(path string) (Directory, error) {
 	}
 	err = json.Unmarshal(res, &d)
 	return d, err
+}
+
+// Metadata is one gcode file's parsed metadata (filename relative to
+// the gcodes root).
+func (c *Client) Metadata(filename string) (FileMetadata, error) {
+	var md FileMetadata
+	res, err := c.call("server.files.metadata", map[string]any{"filename": filename})
+	if err != nil {
+		return md, err
+	}
+	err = json.Unmarshal(res, &md)
+	return md, err
 }
 
 // CreateDirectory makes a directory; its parent must exist.

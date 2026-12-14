@@ -9,6 +9,13 @@ Releases are cut from this file: adding a `## [x.y.z] - YYYY-MM-DD` heading on
 
 ## [Unreleased]
 
+### Added
+
+- During a print, pane 1 shows **Now printing** instead of the file list:
+  progress, layer, height, elapsed and remaining time with the finish time,
+  the slicer's estimate and filament used. `l` switches to the file list
+  and back. (Suggested by Justin.)
+
 ### Fixed
 
 - Status updates dropped because the screen fell behind no longer leave a

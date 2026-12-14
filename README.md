@@ -243,12 +243,15 @@ The footer always shows the focused pane's main keys, what's happening with the 
 
 Your gcode files, newest first (or by name). Type `/` to filter. The list follows changes on the printer as they happen — an upload from your slicer shows up at once.
 
+While a print is running or paused, the pane becomes **Now printing**: the file, progress, layer (from the slicer's `SET_PRINT_STATS_INFO`, or worked out from Z and the file's layer heights), height, elapsed and remaining time with the finish time, the slicer's estimate, and filament used. `l` switches to the file list and back.
+
 | Key | |
 | --- | --- |
 | `Enter` | Print the selected file (confirms) |
 | `a` | Add it to the job queue |
 | `/` | Filter |
 | `f` | The file manager, at the selected file: folders, details, rename, move, delete, upload |
+| `l` | During a print: Now printing or the file list |
 
 ### 2 · Toolhead
 

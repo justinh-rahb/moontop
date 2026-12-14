@@ -39,7 +39,7 @@ From an outside review of v0.2.0 ([notes](#review-notes)).
 
 | Item | Notes |
 | --- | --- |
-| **Layers** | `print_stats.info.current_layer` / `total_layer` (set by `SET_PRINT_STATS_INFO`), else estimated from Z and the file's layer height, as Mainsail does. Shown in the footer and Status. |
+| **Layers** | `print_stats.info.current_layer` / `total_layer` (set by `SET_PRINT_STATS_INFO`), else estimated from Z and the file's layer height, as Mainsail does. In the Now printing pane (Unreleased); still to do: the footer. |
 | **Live speed and flow** | `motion_report.live_velocity` and `live_extruder_velocity`, flow in mm³/s from the filament diameter. In Tuning beside the requested factors. |
 | **ETA settings** | Mainsail's estimate sources: file (progress), filament used vs total, slicer estimate, and their average. A setup option for which one the footer shows, and whether to show the finish time or time remaining. |
 

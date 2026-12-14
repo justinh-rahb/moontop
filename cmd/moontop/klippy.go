@@ -104,10 +104,11 @@ func (m *model) applyStatus(objects map[string]map[string]any) tea.Cmd {
 	m.rebuildRows()
 	// Drive the progress bar toward the live percent; snap to 0
 	// between prints so the next one starts from empty.
+	meta := m.syncJobMeta()
 	if m.job.State == "printing" {
-		return m.progress.SetPercent(m.job.Progress)
+		return tea.Batch(m.progress.SetPercent(m.job.Progress), meta)
 	}
-	return m.progress.SetPercent(0)
+	return tea.Batch(m.progress.SetPercent(0), meta)
 }
 
 // resyncMsg carries a fresh query of every subscribed object, fetched

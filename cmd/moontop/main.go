@@ -142,6 +142,11 @@ type printJob struct {
 	Filename string
 	Duration float64 // seconds of active print time
 	Progress float64 // 0.0 - 1.0 (from virtual_sdcard)
+
+	TotalDuration float64 // seconds since the print started, pauses included
+	FilamentUsed  float64 // mm
+	// From SET_PRINT_STATS_INFO; 0 when the slicer doesn't send it.
+	Layer, TotalLayers int
 }
 
 type errMsg struct{ err error }
@@ -429,6 +434,13 @@ type model struct {
 	// dropped notifications (see onResync).
 	subscribed map[string][]string
 
+	// Now printing (nowprinting.go): the job file's slicer metadata,
+	// which file it's for, and whether the Files pane shows the file
+	// list anyway during a print.
+	jobMeta      moonraker.FileMetadata
+	jobMetaFor   string
+	showFileList bool
+
 	ready bool
 	err   error
 }
@@ -715,7 +727,7 @@ func (m model) initialize() tea.Cmd {
 		// gcode_move: the position in gcode coordinates (what G1 moves
 		// to, offsets applied) for the Toolhead pane's fields.
 		subMap["gcode_move"] = []string{"gcode_position", "homing_origin", "speed_factor", "extrude_factor"}
-		subMap["print_stats"] = []string{"state", "filename", "print_duration"}
+		subMap["print_stats"] = []string{"state", "filename", "print_duration", "total_duration", "filament_used", "info"}
 		subMap["virtual_sdcard"] = []string{"progress"}
 		// webhooks carries Klippy's own state + message, so a
 		// shutdown (E-stop, MCU error) shows up in the same diff
@@ -878,6 +890,24 @@ func mergeStatus(
 					job.Duration = f
 				}
 			}
+			if f, ok := fields["total_duration"].(float64); ok {
+				job.TotalDuration = f
+			}
+			if f, ok := fields["filament_used"].(float64); ok {
+				job.FilamentUsed = f
+			}
+			// info's fields are null until SET_PRINT_STATS_INFO sets them,
+			// and a diff carries only the one that changed.
+			if info, ok := fields["info"].(map[string]any); ok {
+				if v, ok := info["current_layer"]; ok {
+					f, _ := v.(float64)
+					job.Layer = int(f)
+				}
+				if v, ok := info["total_layer"]; ok {
+					f, _ := v.(float64)
+					job.TotalLayers = int(f)
+				}
+			}
 		case name == "virtual_sdcard":
 			if v, ok := fields["progress"]; ok {
 				if f, ok := v.(float64); ok {
@@ -959,7 +989,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.klippyChanged()
 		// Presets, per-printer settings and the command list may have
 		// changed with the config; re-read them on every init.
-		return m, tea.Batch(loadPresetsCmd(m.client), loadPrinterCfgCmd(m.client), loadGcodeHelpCmd(m.client), loadTempStoreCmd(m.client), loadUpdatesCmd(m.client))
+		return m, tea.Batch(loadPresetsCmd(m.client), loadPrinterCfgCmd(m.client), loadGcodeHelpCmd(m.client), loadTempStoreCmd(m.client), loadUpdatesCmd(m.client), m.syncJobMeta())
 
 	case gcodeHelpMsg:
 		if msg.err == nil {
@@ -1013,6 +1043,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case resyncMsg:
 		return m, m.onResyncResult(msg)
+
+	case jobMetaMsg:
+		m.onJobMeta(msg)
+		return m, nil
 
 	case klippyActionMsg:
 		if msg.err != nil {
@@ -1286,6 +1320,15 @@ func (m *model) setFocus(f focusArea) {
 // arms a confirmation and returns — the actual y/n handling happens
 // globally.
 func (m *model) handleFilesKey(msg tea.KeyMsg) tea.Cmd {
+	if key.Matches(msg, *keys.FilesList) && m.files.FilterState() != list.Filtering {
+		if jobActive(m.job.State) {
+			m.showFileList = !m.showFileList
+		}
+		return nil
+	}
+	if m.showingNowPrinting() && !key.Matches(msg, *keys.FilesManage) {
+		return nil // the list's keys would act on a list that isn't shown
+	}
 	if key.Matches(msg, *keys.FilesQueue) && m.files.FilterState() != list.Filtering {
 		if it, ok := m.files.SelectedItem().(fileItem); ok {
 			return m.queueFile(it.info.Path)
@@ -1841,6 +1884,9 @@ func (m model) view() string {
 }
 
 func (m model) renderFiles() string {
+	if m.showingNowPrinting() {
+		return m.renderNowPrinting()
+	}
 	return m.files.View()
 }
 
@@ -1949,11 +1995,23 @@ func (m model) focusLabel() string {
 		}
 		return "Camera"
 	}
-	return paneName(m.focus)
+	return m.paneLabel(m.focus)
+}
+
+// paneLabel is paneName, except pane 1 during a print says what it's
+// showing instead of "Files".
+func (m model) paneLabel(f focusArea) string {
+	if f == focusFiles && m.showingNowPrinting() {
+		if m.job.State == "paused" {
+			return "Paused"
+		}
+		return "Now printing"
+	}
+	return paneName(f)
 }
 
 func (m model) paneTitle(f focusArea) string {
-	name := paneName(f)
+	name := m.paneLabel(f)
 	if f == focusConsole && m.showVideo {
 		if m.camName != "" {
 			name = m.camName

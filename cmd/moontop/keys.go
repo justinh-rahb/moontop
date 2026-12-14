@@ -109,7 +109,7 @@ var keys = struct {
 	Pause, Resume, Cancel, Exclude                                                                                                                                        *key.Binding
 	Restart, FwRestart                                                                                                                                                    *key.Binding
 	Confirm, Deny, HelpScroll                                                                                                                                             *key.Binding
-	FilesMove, FilesFilter, FilesStart, FilesQueue, FilesManage                                                                                                           *key.Binding
+	FilesMove, FilesFilter, FilesStart, FilesQueue, FilesManage, FilesList                                                                                                *key.Binding
 	JogX, JogY, JogZ, StepDown, StepUp                                                                                                                                    *key.Binding
 	ThMove, ThType, ThEdit, ThEditApply, ThEditCancel                                                                                                                     *key.Binding
 	HomeAll, HomeX, HomeY, HomeZ, MotorsOff                                                                                                                               *key.Binding
@@ -162,6 +162,7 @@ var keys = struct {
 	FilesStart:  bind([]string{"enter"}, "enter", "print selected file (confirms)"),
 	FilesQueue:  bind([]string{"a"}, "a", "add the selected file to the job queue"),
 	FilesManage: bind([]string{"f"}, "f", "file manager: folders, details, rename, move, delete, upload"),
+	FilesList:   bind([]string{"l"}, "l", "during a print: switch between Now printing and the file list"),
 
 	// Toolhead: WASD jogs XY, space jumps (Z up), c crouches (Z down);
 	// the arrows move the field cursor and change the step.
@@ -296,11 +297,12 @@ var registry = []keyEntry{
 	{b: keys.Restart, scope: scopeKlipper},
 	{b: keys.FwRestart, scope: scopeKlipper},
 
-	{b: keys.FilesMove, scope: scopeFiles, short: "select", footer: true, widget: true},
-	{b: keys.FilesFilter, scope: scopeFiles, short: "filter", footer: true, widget: true},
-	{b: keys.FilesStart, scope: scopeFiles, short: "print", footer: true},
-	{b: keys.FilesQueue, scope: scopeFiles, short: "queue", footer: true},
+	{b: keys.FilesMove, scope: scopeFiles, when: fileListShown, short: "select", footer: true, widget: true},
+	{b: keys.FilesFilter, scope: scopeFiles, when: fileListShown, short: "filter", footer: true, widget: true},
+	{b: keys.FilesStart, scope: scopeFiles, when: fileListShown, short: "print", footer: true},
+	{b: keys.FilesQueue, scope: scopeFiles, when: fileListShown, short: "queue", footer: true},
 	{b: keys.FilesManage, scope: scopeFiles, short: "manage", footer: true},
+	{b: keys.FilesList, scope: scopeFiles, short: "list/status", footer: true, when: duringPrint},
 
 	{b: keys.JogX, scope: scopeToolhead, short: "X", footer: true, when: canMove},
 	{b: keys.JogY, scope: scopeToolhead, short: "Y", footer: true, when: canMove},
