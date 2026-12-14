@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -160,16 +161,19 @@ func NewWithCredentials(host string, cr Credentials) (*Client, error) {
 		disconnected:  make(chan error, 1),
 		done:          make(chan struct{}),
 	}
-	if err := c.dial(); err != nil {
+	conn, err := c.dial()
+	if err != nil {
 		return nil, err
 	}
-	go c.readLoop(c.conn)
+	go c.readLoop(conn)
 	return c, nil
 }
 
 // dial establishes a fresh websocket connection and swaps it into
 // c.conn under writeMu (so an in-flight write can't race with the swap).
-func (c *Client) dial() error {
+// A Close that ran while the handshake was in progress wins: the new
+// connection is closed rather than left open with nobody to close it.
+func (c *Client) dial() (*websocket.Conn, error) {
 	cr := c.credentials()
 	if cr.AccessToken == "" && cr.RefreshToken != "" {
 		c.refresh()
@@ -179,13 +183,19 @@ func (c *Client) dial() error {
 		conn, err = c.dialOnce()
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.closing.Load() {
+		_ = conn.Close()
+		return nil, errClosing
+	}
 	c.conn = conn
-	c.writeMu.Unlock()
-	return nil
+	return conn, nil
 }
+
+var errClosing = errors.New("client is closing")
 
 func (c *Client) dialOnce() (*websocket.Conn, error) {
 	u := wsURL(c.host)
@@ -209,6 +219,20 @@ func (c *Client) Host() string { return c.host }
 // token may have been refreshed since it was created).
 func (c *Client) Credentials() Credentials { return c.credentials() }
 
+// Keepalive timing, in nanoseconds (atomic so tests can shorten it).
+// Moonraker answers pings, and also pushes notify_proc_stat_update
+// every second, so a healthy connection is never quiet this long.
+var (
+	keepaliveInterval atomic.Int64
+	keepaliveTimeout  atomic.Int64
+	liveReadLoops     atomic.Int32 // read loops running, for leak tests
+)
+
+func init() {
+	keepaliveInterval.Store(int64(10 * time.Second))
+	keepaliveTimeout.Store(int64(30 * time.Second))
+}
+
 // notificationBuffer sizes the notification channel. Notifications are
 // dropped (and a MethodResync marker owed, see forward) if the consumer
 // falls this far behind, so it's generous: a burst of ~4 Hz status
@@ -220,12 +244,13 @@ const notificationBuffer = 256
 // comment): a successful return means the socket is up, nothing more.
 func (c *Client) Reconnect(ctx context.Context) error {
 	if c.closing.Load() {
-		return fmt.Errorf("client is closing")
+		return errClosing
 	}
-	if err := c.dial(); err != nil {
+	conn, err := c.dial()
+	if err != nil {
 		return err
 	}
-	go c.readLoop(c.conn)
+	go c.readLoop(conn)
 	return nil
 }
 
@@ -251,15 +276,16 @@ func (c *Client) Notifications() <-chan Notification {
 func (c *Client) Close() error {
 	c.closing.Store(true)
 	c.writeMu.Lock()
-	err := c.conn.WriteMessage(
+	// Say goodbye if the peer is listening, but don't wait on it: a
+	// half-open connection would never answer, and its read loop only
+	// exits once the socket is closed here.
+	_ = c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_ = c.conn.WriteMessage(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
 	)
-	conn := c.conn
+	_ = c.conn.Close()
 	c.writeMu.Unlock()
-	if err != nil {
-		_ = conn.Close()
-	}
 	select {
 	case <-c.done:
 	default:
@@ -347,11 +373,47 @@ func (c *Client) failPending() {
 // safely on the new conn while the previous goroutine (if still
 // finishing its exit path on the old conn) doesn't race.
 func (c *Client) readLoop(conn *websocket.Conn) {
+	liveReadLoops.Add(1)
+	defer liveReadLoops.Add(-1)
 	defer conn.Close()
+
+	// Keepalive: ping regularly, and treat a connection that sends
+	// nothing at all — no message, no pong — for timeout as dead. A
+	// printer that loses power or Wi-Fi often leaves no TCP reset
+	// behind, and without a deadline this read would block forever
+	// and every RPC with it.
+	interval, timeout := time.Duration(keepaliveInterval.Load()), time.Duration(keepaliveTimeout.Load())
+	alive := func() { _ = conn.SetReadDeadline(time.Now().Add(timeout)) }
+	alive()
+	conn.SetPongHandler(func(string) error { alive(); return nil })
+	stop := make(chan struct{})
+	var pinger sync.WaitGroup
+	pinger.Add(1)
+	go func() {
+		defer pinger.Done()
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(interval)) != nil {
+					return
+				}
+			}
+		}
+	}()
+	defer pinger.Wait()
+	defer close(stop)
 
 	for {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				err = fmt.Errorf("no reply from Moonraker for %s", timeout)
+			}
 			if !c.closing.Load() {
 				log.Printf("moonraker: read error (disconnected): %v", err)
 			}
@@ -368,7 +430,7 @@ func (c *Client) readLoop(conn *websocket.Conn) {
 			}
 			return
 		}
-
+		alive()
 		c.dispatch(msg)
 	}
 }

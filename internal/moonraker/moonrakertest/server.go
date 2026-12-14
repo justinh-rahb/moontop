@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,6 +44,27 @@ type Server struct {
 	http     map[string]http.HandlerFunc // plain HTTP, by path prefix
 
 	auth *fakeAuth // nil: every client is trusted
+
+	frozen       atomic.Bool  // see Freeze
+	upgradeDelay atomic.Int64 // see SetUpgradeDelay
+	quit         chan struct{}
+	quitOnce     sync.Once
+}
+
+// Freeze makes every connection go silent for good: requests get no
+// reply, pings no pong, and close frames go unread — a printer that
+// lost power while the network path stayed up.
+func (s *Server) Freeze() { s.frozen.Store(true) }
+
+// SetUpgradeDelay holds each new websocket connection this long before
+// accepting it, to catch the client mid-handshake.
+func (s *Server) SetUpgradeDelay(d time.Duration) { s.upgradeDelay.Store(int64(d)) }
+
+// Connections is how many websocket connections are open.
+func (s *Server) Connections() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
 }
 
 // HandleHTTP serves plain HTTP requests whose path starts with prefix
@@ -61,6 +83,7 @@ func New(t testing.TB) *Server {
 		conns:    map[*websocket.Conn]*sync.Mutex{},
 		connCh:   make(chan struct{}, 16),
 		http:     map[string]http.HandlerFunc{},
+		quit:     make(chan struct{}),
 	}
 	s.Handle("server.info", Result(map[string]any{"klippy_connected": true, "klippy_state": "ready"}))
 	empty := Result(map[string]any{"eventtime": 0.0, "status": map[string]any{}})
@@ -169,6 +192,7 @@ func (s *Server) DropConnections() {
 
 // Close stops the server.
 func (s *Server) Close() {
+	s.quitOnce.Do(func() { close(s.quit) })
 	s.DropConnections()
 	s.srv.Close()
 }
@@ -196,10 +220,31 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		h(w, r)
 		return
 	}
+	if d := time.Duration(s.upgradeDelay.Load()); d > 0 {
+		time.Sleep(d)
+	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
+	conn.SetPingHandler(func(data string) error {
+		if s.frozen.Load() {
+			return nil
+		}
+		err := conn.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(time.Second))
+		if err == websocket.ErrCloseSent {
+			return nil
+		}
+		return err
+	})
+	conn.SetCloseHandler(func(code int, _ string) error {
+		if s.frozen.Load() {
+			return nil
+		}
+		msg := websocket.FormatCloseMessage(code, "")
+		_ = conn.WriteControl(websocket.CloseMessage, msg, time.Now().Add(time.Second))
+		return nil
+	})
 	wmu := &sync.Mutex{}
 	s.mu.Lock()
 	s.conns[conn] = wmu
@@ -218,7 +263,15 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		_, raw, err := conn.ReadMessage()
-		if err != nil {
+		if err != nil && !s.frozen.Load() {
+			return
+		}
+		if s.frozen.Load() {
+			// Stop reading: nothing more is answered or acknowledged.
+			select {
+			case <-s.quit:
+			case <-r.Context().Done():
+			}
 			return
 		}
 		var req struct {

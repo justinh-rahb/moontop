@@ -18,6 +18,12 @@ Releases are cut from this file: adding a `## [x.y.z] - YYYY-MM-DD` heading on
 
 ### Fixed
 
+- A printer that drops off the network without closing the connection
+  (power cut, Wi-Fi gone) is now noticed within 30 seconds, and Moontop
+  reconnects. Before, the dashboard kept showing "online" and every action
+  waited forever.
+- Quitting while Moontop was reconnecting could leave a connection to the
+  printer open.
 - Status updates dropped because the screen fell behind no longer leave a
   value stale until it next changes: Moontop re-reads the printer's state
   after any drop.
