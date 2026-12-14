@@ -26,6 +26,10 @@ const (
 	MethodAnnouncementUpdate = "notify_announcement_update"
 	MethodAnnouncementGone   = "notify_announcement_dismissed"
 	MethodFileListChanged    = "notify_filelist_changed"
+
+	// MethodResync is not from Moonraker: the client sends it after it
+	// had to drop notifications, so the consumer can re-query state.
+	MethodResync = "moontop_resync"
 )
 
 // ParseStatusUpdate decodes notify_status_update params:

@@ -52,6 +52,7 @@ var notificationHandlers = map[string]notificationHandler{
 	moonraker.MethodHistoryChanged:     (*model).onJobsChanged,
 	moonraker.MethodJobQueueChanged:    (*model).onJobsChanged,
 	moonraker.MethodFileListChanged:    (*model).onFileListChanged,
+	moonraker.MethodResync:             (*model).onResync,
 	moonraker.MethodProcStatUpdate:     (*model).onProcStats,
 	moonraker.MethodServiceChanged:     (*model).onServiceChanged,
 	moonraker.MethodPowerChanged:       (*model).onPowerChanged,
@@ -88,8 +89,14 @@ func (m *model) onStatusUpdate(params []json.RawMessage) tea.Cmd {
 		// No subscription snapshot yet; initMsg will carry full state.
 		return nil
 	}
+	return m.applyStatus(update.Objects)
+}
+
+// applyStatus merges a status diff or snapshot into the model and
+// refreshes whatever depends on it.
+func (m *model) applyStatus(objects map[string]map[string]any) tea.Cmd {
 	hadHumidity := m.anyHumidity()
-	mergeStatus(m.sensors, &m.position, &m.job, &m.limits, &m.klippy, m.raw, update.Objects)
+	mergeStatus(m.sensors, &m.position, &m.job, &m.limits, &m.klippy, m.raw, objects)
 	m.klippyChanged()
 	if m.anyHumidity() != hadHumidity {
 		m.setTableColumns() // the Humidity column comes and goes with the sensors
@@ -101,6 +108,46 @@ func (m *model) onStatusUpdate(params []json.RawMessage) tea.Cmd {
 		return m.progress.SetPercent(m.job.Progress)
 	}
 	return m.progress.SetPercent(0)
+}
+
+// resyncMsg carries a fresh query of every subscribed object, fetched
+// because the client dropped notifications.
+type resyncMsg struct {
+	objects map[string]map[string]any
+	err     error
+}
+
+// onResync answers the client's MethodResync marker: some notifications
+// were dropped, so a field may be stale until it next changes. Query the
+// whole subscription and merge it like the subscribe snapshot. Diffs
+// still queued are older than the query, so merging them after it ends
+// on the same values. Before the first snapshot there's nothing to
+// patch — but a dropped notify_klippy_ready may be why, so run the
+// initialize path, which checks Klippy's state for itself.
+func (m *model) onResync(_ []json.RawMessage) tea.Cmd {
+	if !m.ready || len(m.subscribed) == 0 {
+		return m.initialize()
+	}
+	client, sub := m.client, m.subscribed
+	return func() tea.Msg {
+		st, err := client.QueryObjects(sub)
+		if err != nil {
+			return resyncMsg{err: err}
+		}
+		return resyncMsg{objects: st.Objects}
+	}
+}
+
+func (m *model) onResyncResult(msg resyncMsg) tea.Cmd {
+	if msg.err != nil {
+		m.appendLog(fmt.Sprintf("!! resync after dropped updates: %v", msg.err))
+		return nil
+	}
+	if !m.ready {
+		return nil
+	}
+	m.appendLog(fmt.Sprintf("** resynced after %d dropped updates", m.client.Dropped()))
+	return m.applyStatus(msg.objects)
 }
 
 func (m *model) onGcodeResponse(params []json.RawMessage) tea.Cmd {

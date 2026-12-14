@@ -130,6 +130,11 @@ type Client struct {
 	notifications chan Notification
 	disconnected  chan error // buffered=1: signals a connection loss once per drop
 
+	// Notifications dropped on a full channel, and whether a
+	// MethodResync marker is owed to the consumer (see forward).
+	dropped    atomic.Int64
+	needResync atomic.Bool
+
 	// Set by Close() so the readLoop exit suppresses the disconnect
 	// signal during normal shutdown.
 	closing atomic.Bool
@@ -204,10 +209,10 @@ func (c *Client) Host() string { return c.host }
 // token may have been refreshed since it was created).
 func (c *Client) Credentials() Credentials { return c.credentials() }
 
-// notificationBuffer sizes the notification channel. Status diffs are
-// dropped (with a log line) if the consumer falls this far behind, so
-// it's generous: a burst of ~4 Hz status updates plus gcode output
-// during a macro shouldn't come close.
+// notificationBuffer sizes the notification channel. Notifications are
+// dropped (and a MethodResync marker owed, see forward) if the consumer
+// falls this far behind, so it's generous: a burst of ~4 Hz status
+// updates plus gcode output during a macro shouldn't come close.
 const notificationBuffer = 256
 
 // Reconnect re-establishes the websocket. One attempt — the caller
@@ -413,11 +418,34 @@ func (c *Client) dispatch(raw []byte) {
 		return
 	}
 
+	c.forward(Notification{Method: notif.Method, Params: notif.Params})
+}
+
+// forward hands a notification to the consumer without blocking the
+// read loop (a blocked read loop would also stall RPC responses). When
+// the channel is full the notification is dropped and counted, and the
+// next one that fits is preceded by a MethodResync marker, so the
+// consumer re-queries state it may have missed. The marker comes after
+// everything queued before the drop, so a snapshot fetched on it is at
+// least as new as any diff still in the channel.
+func (c *Client) forward(n Notification) {
+	if c.needResync.Load() {
+		select {
+		case c.notifications <- Notification{Method: MethodResync}:
+			c.needResync.Store(false)
+		default:
+		}
+	}
 	select {
-	case c.notifications <- Notification{Method: notif.Method, Params: notif.Params}:
+	case c.notifications <- n:
 	default:
-		// Drop rather than block the read loop — a blocked read loop
-		// would also stall RPC responses.
-		log.Printf("moonraker: notification channel full, dropping %s", notif.Method)
+		c.dropped.Add(1)
+		if c.needResync.CompareAndSwap(false, true) {
+			log.Printf("moonraker: notification channel full, dropping until it drains (first: %s)", n.Method)
+		}
 	}
 }
+
+// Dropped is how many notifications have been dropped because the
+// consumer fell notificationBuffer behind.
+func (c *Client) Dropped() int64 { return c.dropped.Load() }

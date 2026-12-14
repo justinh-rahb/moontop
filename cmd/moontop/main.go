@@ -85,6 +85,7 @@ type initMsg struct {
 	raw      rawObjects
 	outputs  []output
 	macros   []macros.Macro
+	subMap   map[string][]string
 	err      error
 }
 
@@ -423,6 +424,10 @@ type model struct {
 	connState        connState
 	reconnectAttempt int
 	nextRetryIn      time.Duration // for footer display while reconnecting
+
+	// The last subscribe map, re-queried when the client reports it
+	// dropped notifications (see onResync).
+	subscribed map[string][]string
 
 	ready bool
 	err   error
@@ -781,7 +786,7 @@ func (m model) initialize() tea.Cmd {
 		raw := rawObjects{}
 		mergeStatus(sensors, &position, &job, &lim, &klippy, raw, initial.Objects)
 
-		return initMsg{sensors: sensors, position: position, job: job, limits: lim, klippy: klippy, raw: raw, outputs: outputs, macros: macroList}
+		return initMsg{sensors: sensors, position: position, job: job, limits: lim, klippy: klippy, raw: raw, outputs: outputs, macros: macroList, subMap: subMap}
 	}
 }
 
@@ -945,6 +950,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.position = msg.position
 		m.job = msg.job
 		m.limits = msg.limits
+		m.subscribed = msg.subMap
 		m.ready = true
 		m.buildTable()
 		m.setFocus(m.focus) // the rebuilt table starts unfocused
@@ -1004,6 +1010,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case notificationMsg:
 		return m, m.handleNotification(msg)
+
+	case resyncMsg:
+		return m, m.onResyncResult(msg)
 
 	case klippyActionMsg:
 		if msg.err != nil {

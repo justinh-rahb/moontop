@@ -9,6 +9,12 @@ Releases are cut from this file: adding a `## [x.y.z] - YYYY-MM-DD` heading on
 
 ## [Unreleased]
 
+### Fixed
+
+- Status updates dropped because the screen fell behind no longer leave a
+  value stale until it next changes: Moontop re-reads the printer's state
+  after any drop.
+
 ## [0.2.3] - 2026-12-04
 
 A maintenance release: updated terminal libraries, with no changes to how

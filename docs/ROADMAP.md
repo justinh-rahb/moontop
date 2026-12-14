@@ -30,7 +30,7 @@ From an outside review of v0.2.0 ([notes](#review-notes)).
 
 | Item | Why | Done when |
 | --- | --- | --- |
-| **Resync after lost notifications** | The client drops status diffs when the UI falls 256 behind (`internal/moonraker/client.go`). A lost diff leaves a field stale until it next changes. | The client counts drops; any drop triggers one `printer.objects.query` of the subscribed objects, merged like the subscribe snapshot. Test: flood the fake server, check the UI matches its final state. |
+| ~~**Resync after lost notifications**~~ | Done (Unreleased): the client counts drops and sends a `moontop_resync` marker; the dashboard re-queries every subscribed object and merges it like the subscribe snapshot. | — |
 | **Connection lifecycle under stress** | Reconnects during in-flight RPCs, Klippy restarts, `P` while a stream or upload runs, quitting mid-upload. | Race-detector tests for each: no leaked goroutines (ffmpeg, readers), no RPC waits forever, no send after close. |
 | **Credentials** | Tokens and keys live in an owner-only `hosts.json`. | Permission tests per OS (Windows ACLs differ); redirect stripping (done in Unreleased); keys never in logs, the console or `moontop dump`. |
 | **Physical-action limits** | Jogs already refuse unhomed axes and out-of-range moves. Apply the same rule to every physical action. | Heater targets capped at `max_temp` from `configfile`; extrusion refused below `min_extrude_temp`; AFC and macro actions that move or heat confirm when a print is running. |

@@ -59,6 +59,50 @@ func TestNotificationsForwardEveryMethodOnOneChannel(t *testing.T) {
 	}
 }
 
+func TestFullChannelDropsThenOwesResync(t *testing.T) {
+	srv := moonrakertest.New(t)
+	c := dial(t, srv)
+	srv.WaitForConnections(1, wait)
+
+	// Nobody reads while the server floods past the buffer.
+	const flood = 300
+	for i := 0; i < flood; i++ {
+		srv.Notify(moonraker.MethodGcodeResponse, "line")
+	}
+	// Wait until the read loop has handled every one: queued or dropped.
+	handled := func() int64 { return c.Dropped() + int64(len(c.Notifications())) }
+	deadline := time.Now().Add(wait)
+	for handled() < flood && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := handled(); got != flood {
+		t.Fatalf("handled %d of %d notifications", got, flood)
+	}
+	if c.Dropped() != flood-int64(cap(c.Notifications())) {
+		t.Fatalf("dropped %d, want %d", c.Dropped(), flood-cap(c.Notifications()))
+	}
+
+	// Drain what was buffered: no marker yet, nothing has fit since.
+	for len(c.Notifications()) > 0 {
+		if n := <-c.Notifications(); n.Method == moonraker.MethodResync {
+			t.Fatal("resync marker before the drop was followed by room")
+		}
+	}
+
+	// The next notification brings the marker ahead of it, once.
+	srv.Notify(moonraker.MethodKlippyReady)
+	if n := nextNotification(t, c); n.Method != moonraker.MethodResync {
+		t.Fatalf("first after drain = %q, want resync marker", n.Method)
+	}
+	if n := nextNotification(t, c); n.Method != moonraker.MethodKlippyReady {
+		t.Fatalf("second after drain = %q, want klippy ready", n.Method)
+	}
+	srv.Notify(moonraker.MethodKlippyShutdown)
+	if n := nextNotification(t, c); n.Method != moonraker.MethodKlippyShutdown {
+		t.Fatalf("marker sent twice: got %q", n.Method)
+	}
+}
+
 func TestParseStatusUpdate(t *testing.T) {
 	params := []json.RawMessage{
 		json.RawMessage(`{"webhooks":{"state":"shutdown","state_message":"Emergency stop"}}`),
